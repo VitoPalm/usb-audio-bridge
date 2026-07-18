@@ -85,7 +85,7 @@ cd ..\android
 |---|---|
 | `--device <substring>` | Capture the output device whose name contains this (case-insensitive) instead of the Windows default. |
 | `--route` | Make the captured device the Windows default output on start; restore the previous default on exit / Ctrl+C. (A hard kill skips the restore.) |
-| `--adb <path>` | Path to `adb.exe` if it isn't the built-in default. |
+| `--adb <path>` | Path to `adb.exe`. If omitted, pcbridge looks for `adb` on PATH, then under `ANDROID_HOME`/`ANDROID_SDK_ROOT`, then the default SDK location in `%LOCALAPPDATA%`. |
 | `--port <n>` | TCP port for the adb forward (default 28100). |
 | `--quiet` | Suppress the 5-second stats log. |
 | `--dump <secs> <file>` | Debug: capture raw PCM to a file instead of streaming, then exit. |

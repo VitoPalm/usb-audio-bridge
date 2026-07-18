@@ -13,7 +13,43 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const DEFAULT_ADB: &str = r"C:\Users\vitop\Downloads\platform-tools\adb.exe";
+/// Resolve adb.exe without hardcoding any machine-specific path. Order:
+/// explicit --adb flag, `adb` on PATH, ANDROID_HOME / ANDROID_SDK_ROOT,
+/// then the default SDK install location under %LOCALAPPDATA%.
+fn find_adb(explicit: Option<String>) -> String {
+    if let Some(path) = explicit {
+        return path;
+    }
+    if Command::new("adb")
+        .arg("version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+    {
+        return "adb".to_string();
+    }
+    let sdk_roots = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
+        .iter()
+        .filter_map(|v| std::env::var(*v).ok())
+        .chain(
+            std::env::var("LOCALAPPDATA")
+                .ok()
+                .map(|l| format!(r"{l}\Android\Sdk")),
+        );
+    for root in sdk_roots {
+        let candidate = format!(r"{root}\platform-tools\adb.exe");
+        if std::path::Path::new(&candidate).exists() {
+            return candidate;
+        }
+    }
+    eprintln!(
+        "fatal: could not find adb.exe. Add platform-tools to PATH, set ANDROID_HOME, \
+         or pass --adb <path-to-adb.exe>."
+    );
+    std::process::exit(2);
+}
 const DEFAULT_PORT: u16 = 28100;
 // Dump mode (debug capture-to-file) only; unrelated to the network latency
 // budget, so it keeps its own generously-sized buffer.
@@ -38,7 +74,7 @@ struct Args {
 }
 
 fn parse_args() -> Args {
-    let mut adb = DEFAULT_ADB.to_string();
+    let mut adb: Option<String> = None;
     let mut port = DEFAULT_PORT;
     let mut dump = None;
     let mut quiet = false;
@@ -51,10 +87,10 @@ fn parse_args() -> Args {
         match raw[i].as_str() {
             "--adb" => {
                 i += 1;
-                adb = raw.get(i).cloned().unwrap_or_else(|| {
+                adb = Some(raw.get(i).cloned().unwrap_or_else(|| {
                     eprintln!("--adb requires a path argument");
                     std::process::exit(2);
-                });
+                }));
             }
             "--port" => {
                 i += 1;
@@ -112,6 +148,7 @@ fn parse_args() -> Args {
         i += 1;
     }
 
+    let adb = find_adb(adb);
     Args {
         adb,
         port,
@@ -127,7 +164,9 @@ fn print_help() {
         "pcbridge - PC to Android USB audio bridge (Windows capture app)\n\n\
          USAGE:\n    pcbridge.exe [OPTIONS]\n\n\
          OPTIONS:\n\
-         \x20   --adb <path>            Path to adb.exe (default: {DEFAULT_ADB})\n\
+         \x20   --adb <path>            Path to adb.exe. If omitted, pcbridge looks for adb on\n\
+         \x20                           PATH, then under ANDROID_HOME / ANDROID_SDK_ROOT, then\n\
+         \x20                           the default SDK location in %LOCALAPPDATA%.\n\
          \x20   --port <n>              TCP port for adb forward + connect (default: {DEFAULT_PORT})\n\
          \x20   --device <substring>    Case-insensitive substring match against output\n\
          \x20                           device names; capture WASAPI loopback from the first\n\
